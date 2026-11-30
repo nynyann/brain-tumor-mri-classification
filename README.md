@@ -4,6 +4,8 @@ Final project for INS3155 Computer Vision, VNU International School.
 
 A step-wise study of brain tumor MRI classification (glioma, meningioma, pituitary, no tumor). It goes from a CNN trained from scratch, through ResNet50 transfer learning and fine-tuning, to an attention-enhanced ResNet50 + CBAM. Grad-CAM explanations are evaluated quantitatively against expert tumour masks.
 
+**Live demo:** https://brain-tumor-mri-gradcam.streamlit.app/ (open **Diagnose**, choose *Upload* and drop a brain MRI slice).
+
 ## Data
 - **BRISC 2025**: [Kaggle](https://www.kaggle.com/datasets/briscdataset/brisc2025), [paper](https://arxiv.org/abs/2506.14318). Used for train, validation and test, with tumour masks.
 - **Brain Tumor MRI Dataset (Nickparvar)**: [Kaggle](https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset). Used only as an external test set, after removing near-duplicates of BRISC training images.
