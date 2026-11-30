@@ -1,0 +1,10 @@
+{
+  "brisc_train":4171,
+  "brisc_val":829,
+  "brisc_test":1000,
+  "brisc_test_near_dup_in_train":324,
+  "nick_test_total":1600,
+  "nick_test_overlap_brisc_train":449,
+  "nick_cross_test_clean":1151,
+  "phash_threshold":4
+}
