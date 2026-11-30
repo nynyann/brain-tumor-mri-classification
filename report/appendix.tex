@@ -269,8 +269,8 @@ Total (step 4) & -- & 24,130,663 & Steps 1--2: 23,604,100; step 3: 24,130,564 \\
 
 \begin{figure}[H]
 \centering
-\figplaceholder{Detailed architecture diagram of step 4 with tensor shapes at each block and the Grad-CAM tap point (CBAM output). Drawn in draw.io / PowerPoint.}
-\caption{Overview of the proposed ResNet50 + CBAM classifier.}
+\includegraphics[width=\linewidth]{arch_step4.pdf}
+\caption{Overview of the proposed ResNet50 + CBAM classifier (step 4). Grey blocks are frozen, the orange block (\texttt{conv5}) is fine-tuned with its BatchNorm layers frozen. CBAM first reweights the 2048 channels of the $7\times7$ feature map (channel attention, blue) and then the $7\times7$ positions (spatial attention, green); Grad-CAM is taken at the CBAM output \texttt{cbam\_out}. Step 3 stops after \texttt{cbam\_ca\_out}; steps 1--2 feed $\mathbf{F}$ directly to the head. Drawn by \texttt{report/make\_arch\_figure.py}.}
 \label{fig:app_arch}
 \end{figure}
 
