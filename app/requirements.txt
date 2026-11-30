@@ -1,0 +1,9 @@
+# Packages for the Streamlit web app only (used by Streamlit Cloud, which reads this file
+# before the root requirements.txt). Training notebooks use the root requirements.txt.
+tensorflow-cpu==2.21.0
+numpy
+pandas
+opencv-python-headless
+Pillow
+plotly
+streamlit

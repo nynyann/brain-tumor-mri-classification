@@ -1,0 +1,13 @@
+file,mask,label,plane,tumor_size
+brisc2025_test_00202_gl_sa_t1.jpg,brisc2025_test_00202_gl_sa_t1_mask.png,glioma,sagittal,small
+brisc2025_test_00226_gl_sa_t1.jpg,brisc2025_test_00226_gl_sa_t1_mask.png,glioma,sagittal,medium
+brisc2025_test_00177_gl_sa_t1.jpg,brisc2025_test_00177_gl_sa_t1_mask.png,glioma,sagittal,large
+brisc2025_test_00452_me_co_t1.jpg,brisc2025_test_00452_me_co_t1_mask.png,meningioma,coronal,small
+brisc2025_test_00506_me_sa_t1.jpg,brisc2025_test_00506_me_sa_t1_mask.png,meningioma,sagittal,medium
+brisc2025_test_00422_me_co_t1.jpg,brisc2025_test_00422_me_co_t1_mask.png,meningioma,coronal,large
+brisc2025_test_00744_pi_ax_t1.jpg,brisc2025_test_00744_pi_ax_t1_mask.png,pituitary,axial,small
+brisc2025_test_00913_pi_co_t1.jpg,brisc2025_test_00913_pi_co_t1_mask.png,pituitary,coronal,medium
+brisc2025_test_00973_pi_sa_t1.jpg,brisc2025_test_00973_pi_sa_t1_mask.png,pituitary,sagittal,large
+brisc2025_test_00626_no_co_t1.jpg,,no_tumor,coronal,
+brisc2025_test_00619_no_co_t1.jpg,,no_tumor,coronal,
+brisc2025_test_00603_no_ax_t1.jpg,,no_tumor,axial,
