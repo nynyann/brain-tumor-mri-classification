@@ -1,0 +1,673 @@
+% =====================================================================
+% APPENDIX – Step-wise, Explainability-Driven Brain Tumor MRI
+% Classification on BRISC 2025 (ladder framework)
+%
+% Presentation style follows the instructor's template and the Group 20
+% report (booktabs tables, \best{} highlight, algorithm environment).
+%
+% How to use: in main.tex, before \end{document}, add
+%     \input{appendix}
+% and add to the preamble if missing:
+%     \usepackage{listings}
+%
+% Every value marked [TBD] must be replaced with the number produced by
+% the notebooks. Do NOT keep any placeholder in the submitted PDF.
+% Parameter counts marked (calc.) follow from the layer definitions;
+% confirm them with model.summary().
+% =====================================================================
+
+\providecommand{\tbd}{\textcolor{red}{[TBD]}}
+\providecommand{\best}[1]{\cellcolor{bestgreen}\textbf{\color{besttext}#1}}
+\providecommand{\modelname}[1]{\texttt{#1}}
+
+\lstdefinestyle{pycode}{
+    language=Python,
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{mainblue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{besttext},
+    numbers=left, numberstyle=\tiny\color{gray},
+    frame=single, rulecolor=\color{gray!50},
+    breaklines=true, showstringspaces=false,
+    columns=fullflexible, tabsize=4,
+    xleftmargin=1.5em, framexleftmargin=1.5em
+}
+
+\newcommand{\figplaceholder}[1]{%
+    \fbox{\parbox[c][3.2cm][c]{0.9\linewidth}{\centering\small\textit{Figure placeholder: #1}}}}
+
+\clearpage
+\appendix
+\renewcommand{\thesection}{Appendix \Alph{section}}
+\renewcommand{\thesubsection}{\Alph{section}.\arabic{subsection}}
+\renewcommand{\thetable}{\Alph{section}.\arabic{table}}
+\renewcommand{\thefigure}{\Alph{section}.\arabic{figure}}
+\makeatletter
+\@addtoreset{table}{section}
+\@addtoreset{figure}{section}
+\makeatother
+
+% ---------------------------------------------------------------------
+\section{Dataset Details and Leakage Audit}
+\label{app:data}
+
+\subsection{Dataset Composition}
+
+The primary dataset is BRISC 2025 \cite{fateh2025brisc}: 6,000 contrast-enhanced T1-weighted MRI slices with an official train/test split and expert pixel-level masks for the three tumour classes. The Kaggle Brain Tumor MRI Dataset \cite{nickparvar2021} is used only as an external test set (RQ3); it is never used for training or model selection.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Class distribution of BRISC 2025 (official split) and of the external test set.}
+\label{tab:app_data_counts}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Class} & \textbf{BRISC train} & \textbf{BRISC val}$^{\dagger}$ & \textbf{BRISC test} & \textbf{Masks} & \textbf{External test}$^{\ddagger}$ \\
+\midrule
+Glioma      &   956 & 191 & 254 & 1,401 & 331 \\
+Meningioma  & 1,100 & 229 & 306 & 1,635 & 236 \\
+No tumour   &   895 & 172 & 140 & --    & 398 \\
+Pituitary   & 1,220 & 237 & 300 & 1,757 & 186 \\
+\midrule
+Total       & 4,171 & 829 & 1,000 & 4,793 & 1,151 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\footnotesize{$^{\dagger}$ Taken out of the official training split of 5,000 images (1,147 / 1,329 / 1,067 / 1,457 per class; Appendix~\ref{app:split}); the train column shows the images that remain for training.
+$^{\ddagger}$ Nickparvar \texttt{Testing/} images remaining after removing near-duplicates of BRISC training images.}
+\end{table}
+
+\subsection{Imaging Plane and Tumour Size}
+
+Two attributes are stored for every BRISC image and used for the context-wise error analysis (Appendix~\ref{app:results}). The imaging plane is read from the BRISC file name (\texttt{brisc2025\_<split>\_<index>\_<tumour>\_<plane>\_<sequence>}). Tumour size is the fraction of mask pixels, $a=|M|/(H\cdot W)$, split into three equal-count groups by tertiles.
+
+\begin{table}[H]
+\centering
+\small
+\caption{BRISC test images by imaging plane and by tumour-size group.}
+\label{tab:app_context}
+\begin{tabular}{lrrr|rrr}
+\toprule
+& \multicolumn{3}{c|}{\textbf{Plane}} & \multicolumn{3}{c}{\textbf{Tumour size}$^{\ast}$} \\
+\textbf{Class} & \textbf{Axial} & \textbf{Coronal} & \textbf{Sagittal} & \textbf{Small} & \textbf{Medium} & \textbf{Large} \\
+\midrule
+Glioma     &  85 & 81 & 88 &  80 & 69 & 105 \\
+Meningioma & 137 & 86 & 83 &  47 & 80 & 179 \\
+No tumour  &  52 & 48 & 40 & --  & -- & --  \\
+Pituitary  & 124 & 90 & 86 & 190 & 88 &  22 \\
+\midrule
+Total      & 398 & 305 & 297 & 317 & 237 & 306 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\footnotesize{$^{\ast}$ Tertiles computed over all 4,793 BRISC images with a mask: small $<$ 0.870\% $\le$ medium $<$ 1.775\% $\le$ large (fraction of image area). The test split therefore does not contain exactly one third per group.}
+\end{table}
+
+\subsection{Near-Duplicate Detection Protocol}
+
+Public brain-tumour MRI collections are often assembled from overlapping sources, so near-duplicates can sit on both sides of a train/test boundary and inflate test scores; an audit of the Nickparvar dataset found that 36.25\% of its official test images have a near-duplicate in its training split \cite{leakage2026}. Each image $I$ is converted to grayscale and represented by a 64-bit perceptual hash $h(I)$. Two images are near-duplicates when
+\begin{equation}
+    d_H\big(h(I_a),h(I_b)\big)=\sum_{k=1}^{64}\mathbb{1}\left[h_k(I_a)\neq h_k(I_b)\right]\leq \tau,
+    \qquad \tau = 4 .
+\end{equation}
+Flagged pairs were inspected visually (Figure~\ref{fig:app_dup_pairs}).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Results of the leakage audit ($\tau=4$).}
+\label{tab:app_audit}
+\begin{tabular}{p{0.58\linewidth}rr}
+\toprule
+\textbf{Check} & \textbf{Flagged} & \textbf{Rate} \\
+\midrule
+BRISC test images with a near-duplicate in BRISC train & 324 / 1,000 & 32.40\% \\
+Near-duplicate groups inside BRISC train (size $>1$)   & 499 & -- \\
+Nickparvar test images with a near-duplicate in BRISC train (removed) & 449 / 1,600 & 28.06\% \\
+Nickparvar test images with a near-duplicate in Nickparvar train (reference) & 714 / 1,600 & 44.62\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figplaceholder{4 flagged pairs (top: query image, bottom: closest training image) exported from notebook 00, Section 4.}
+\caption{Examples of near-duplicate pairs detected by the pHash audit.}
+\label{fig:app_dup_pairs}
+\end{figure}
+
+\subsection{Split Protocol}
+\label{app:split}
+
+\begin{itemize}[leftmargin=1.2cm]
+    \item \textbf{Fixed test set:} the official BRISC test split (1,000 images) is used unchanged for every model and every step.
+    \item \textbf{Validation set:} one fold of \texttt{StratifiedGroupKFold(n\_splits=6, shuffle=True, random\_state=42)} on the training split; near-duplicate groups stay on one side.
+    \item \textbf{External test set:} Nickparvar \texttt{Testing/} minus images with $d_H\le\tau$ to any BRISC training image.
+    \item The split is saved once to \texttt{brisc\_splits.csv} and loaded by every training notebook.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Full Experimental Configuration}
+\label{app:config}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Settings shared by all steps of the ladder. Update every value to match the final notebooks.}
+\label{tab:app_config}
+\begin{tabular}{p{0.34\linewidth}p{0.58\linewidth}}
+\toprule
+\textbf{Setting} & \textbf{Value} \\
+\midrule
+Programming language & Python 3 (Google Colab) \\
+Deep learning framework & TensorFlow 2.21.0 / Keras 3.13.2 \\
+Hardware & Google Colab Pro: training on NVIDIA L4 (24 GB); FPS measured on NVIDIA Tesla T4 (16 GB), because no L4 was available for the re-measurement \\
+Input size & $224\times224\times3$ (grayscale MRI replicated to 3 channels) \\
+Normalisation & Step 0: rescale to $[0,1]$; steps 1--4: \texttt{resnet50.preprocess\_input} \\
+Augmentation (train only) & Rotation $\pm10^\circ$, zoom $\pm10\%$, translation $\pm5\%$, horizontal flip, contrast $\pm10\%$ \\
+Classification head (steps 1--4) & GAP $\rightarrow$ BN $\rightarrow$ Dropout(0.3) $\rightarrow$ Dense(4, softmax) \\
+Loss function & Categorical cross-entropy (Eq.~\ref{eq:app_loss}) \\
+Optimizer & Adam ($\beta_1=0.9$, $\beta_2=0.999$) \\
+Batch size & 32 \\
+Callbacks & ModelCheckpoint (lowest \texttt{val\_loss}), EarlyStopping (patience 5, restore best), ReduceLROnPlateau (factor 0.5, patience 3). Step 0 only: EarlyStopping starts monitoring at epoch 10$^{\ast}$ \\
+Seeds & 0, 1, 2, 3, 4; mean $\pm$ SD reported \\
+Comparison backbone & EfficientNetB0 fine-tuned (\texttt{block6}, \texttt{block7}, \texttt{top\_conv}; BN frozen), with and without CBAM, same protocol as steps 1 $\rightarrow$ 2 and 4 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\footnotesize{$^{\ast}$ In a first run with EarlyStopping active from epoch 1, the validation loss of the freshly initialised CNN oscillated strongly during the first epochs, and seed 1 stopped at epoch 6 with a BRISC test accuracy of 0.311 (other seeds: 0.743--0.824; five-seed mean $0.695\pm0.217$). Step 0 was therefore re-run for all five seeds with monitoring delayed to epoch 10; all other settings are unchanged. The first run is kept in \texttt{results/legacy\_step0\_es0/}.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{What changes at each step of the ladder.}
+\label{tab:app_ladder_config}
+\begin{tabular}{clp{0.30\linewidth}cc}
+\toprule
+\textbf{Step} & \textbf{Model} & \textbf{Trainable part} & \textbf{Learning rate} & \textbf{Max epochs} \\
+\midrule
+0 & \modelname{CNN-scratch}    & All layers & $10^{-3}$ & 50 \\
+1 & \modelname{ResNet50-frozen} & Head only & $10^{-3}$ & 10 \\
+2 & \modelname{ResNet50-FT}    & Head + \texttt{conv5} block (BN frozen), from step-1 weights & $10^{-5}$ & 30 \\
+3 & \modelname{ResNet50-FT+CA} & As step 2 + channel attention & $10^{-5}$ & 30 \\
+4 & \modelname{ResNet50-FT+CBAM} & As step 2 + channel and spatial attention & $10^{-5}$ & 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------
+\section{Architectures and Loss}
+\label{app:arch}
+
+\subsection{Step 0: CNN Trained from Scratch}
+
+The step-0 baseline reuses the four-block design of the group's earlier work, with global average pooling in place of flattening so that the dense head stays small at $224\times224$ input.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Layer-by-layer architecture of the step-0 CNN (calc.).}
+\label{tab:app_arch_cnn}
+\begin{tabular}{p{0.38\linewidth}p{0.22\linewidth}r}
+\toprule
+\textbf{Layer} & \textbf{Output Shape} & \textbf{Param \#} \\
+\midrule
+Input + Rescaling(1/255) & (None, 224, 224, 3) & 0 \\
+Conv2D(32, 3$\times$3, ReLU, L2) + BN + MaxPool & (None, 112, 112, 32) & 1,024 \\
+Conv2D(64, 3$\times$3, ReLU, L2) + BN + MaxPool & (None, 56, 56, 64) & 18,752 \\
+Conv2D(128, 3$\times$3, ReLU, L2) + BN + MaxPool & (None, 28, 28, 128) & 74,368 \\
+Conv2D(256, 3$\times$3, ReLU, L2) + BN + MaxPool & (None, 14, 14, 256) & 296,192 \\
+GlobalAveragePooling2D & (None, 256) & 0 \\
+Dense(512, ReLU) + Dropout(0.5) & (None, 512) & 131,584 \\
+Dense(256, ReLU) + Dropout(0.3) & (None, 256) & 131,328 \\
+Dense(4, softmax) & (None, 4) & 1,028 \\
+\midrule
+Total & -- & 654,276 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Steps 1--4: ResNet50 with Optional CBAM}
+
+Given the backbone feature map $\mathbf{F}\in\mathbb{R}^{7\times7\times2048}$, CBAM \cite{woo2018cbam} applies channel attention and then spatial attention:
+\begin{align}
+    \mathbf{M}_c(\mathbf{F}) &= \sigma\!\left(\mathrm{MLP}(\mathrm{AvgPool}(\mathbf{F})) + \mathrm{MLP}(\mathrm{MaxPool}(\mathbf{F}))\right)\in\mathbb{R}^{1\times1\times C},
+    & \mathbf{F}' &= \mathbf{M}_c(\mathbf{F})\otimes\mathbf{F},\\
+    \mathbf{M}_s(\mathbf{F}') &= \sigma\!\left(f^{7\times7}\big([\mathrm{AvgPool}_c(\mathbf{F}');\,\mathrm{MaxPool}_c(\mathbf{F}')]\big)\in\mathbb{R}^{H\times W\times1}\right),
+    & \mathbf{F}'' &= \mathbf{M}_s(\mathbf{F}')\otimes\mathbf{F}',
+\end{align}
+where the MLP is shared (hidden size $C/r$, $r=16$), $f^{7\times7}$ is a $7\times7$ convolution and $\otimes$ is element-wise multiplication with broadcasting. Step 3 keeps only $\mathbf{F}'$; step 4 uses $\mathbf{F}''$.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Layer-by-layer architecture of the step-4 model, ResNet50 \cite{he2016resnet} + CBAM (calc.). Step 3 omits the spatial rows; steps 1--2 omit all CBAM rows.}
+\label{tab:app_arch_cbam}
+\begin{tabular}{p{0.30\linewidth}p{0.20\linewidth}rp{0.26\linewidth}}
+\toprule
+\textbf{Layer} & \textbf{Output Shape} & \textbf{Param \#} & \textbf{Role} \\
+\midrule
+InputLayer & (None, 224, 224, 3) & 0 & MRI slice input \\
+ResNet50 (ImageNet) & (None, 7, 7, 2048) & 23,587,712 & Feature extractor \\
+CBAM -- shared MLP & (None, 2048) & 526,464 & Channel attention, $2048\!\rightarrow\!128\!\rightarrow\!2048$ \\
+CBAM -- channel reweighting & (None, 7, 7, 2048) & 0 & $\mathbf{F}'=\mathbf{M}_c\otimes\mathbf{F}$ \\
+CBAM -- $7\times7$ Conv & (None, 7, 7, 1) & 99 & Spatial attention map $\mathbf{M}_s$ \\
+CBAM -- spatial reweighting & (None, 7, 7, 2048) & 0 & $\mathbf{F}''=\mathbf{M}_s\otimes\mathbf{F}'$ \\
+GlobalAveragePooling2D & (None, 2048) & 0 & Feature aggregation \\
+BatchNormalization & (None, 2048) & 8,192 & Activation stabilisation \\
+Dropout, $p=0.3$ & (None, 2048) & 0 & Regularisation \\
+Dense, 4 Softmax & (None, 4) & 8,196 & Class probabilities \\
+\midrule
+Total (step 4) & -- & 24,130,663 & Steps 1--2: 23,604,100; step 3: 24,130,564 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figplaceholder{Detailed architecture diagram of step 4 with tensor shapes at each block and the Grad-CAM tap point (CBAM output). Drawn in draw.io / PowerPoint.}
+\caption{Overview of the proposed ResNet50 + CBAM classifier.}
+\label{fig:app_arch}
+\end{figure}
+
+\subsection{Loss Function}
+
+For a mini-batch of $N$ images with one-hot labels $\mathbf{y}_n\in\{0,1\}^{4}$ and softmax outputs $\hat{\mathbf{p}}_n$, all models minimise the categorical cross-entropy
+\begin{equation}
+    \mathcal{L}=-\frac{1}{N}\sum_{n=1}^{N}\sum_{c=1}^{4} y_{n,c}\,\log \hat{p}_{n,c},
+    \label{eq:app_loss}
+\end{equation}
+plus the L2 weight penalty $\lambda\sum\|\mathbf{W}\|_2^2$ ($\lambda=10^{-3}$) on the step-0 convolutional layers.
+
+% ---------------------------------------------------------------------
+\section{Training and Evaluation Algorithm}
+\label{app:algo}
+
+\begin{algorithm}[H]
+\caption{Ladder training, evaluation and explanation procedure.}
+\label{alg:app_train}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} \texttt{brisc\_splits.csv}, external test CSV, seeds $S=\{0,1,2,3,4\}$.
+\FOR{each seed $s\in S$}
+    \STATE Fix seed $s$; load train/val/test images from the CSV.
+    \STATE \textbf{Step 0:} build the CNN; train all layers with Adam$(10^{-3})$; keep the lowest-\texttt{val\_loss} checkpoint.
+    \STATE \textbf{Step 1:} build ResNet50 (ImageNet) + head; freeze the backbone; train the head with Adam$(10^{-3})$.
+    \FOR{step $k\in\{2,3,4\}$}
+        \STATE Copy the step-1 weights; insert no attention ($k=2$), channel attention ($k=3$) or CBAM ($k=4$).
+        \STATE Unfreeze \texttt{conv5} (BN frozen); train with Adam$(10^{-5})$; keep the best checkpoint.
+    \ENDFOR
+    \FOR{each step $k\in\{0,\dots,4\}$}
+        \STATE Predict on the BRISC test set and on the external test set (argmax of softmax).
+        \STATE Compute accuracy, per-class P/R/F1, macro-F1, ROC-AUC, confusion matrix.
+        \STATE Grad-CAM on the 860 tumour test images; compute IoU$_{\text{CAM}}$, Hit, Energy against masks.
+        \STATE Group errors and localisation scores by plane and tumour size.
+    \ENDFOR
+\ENDFOR
+\STATE Measure Params, model size, FLOPs and inference time once per step on fixed hardware.
+\STATE Report mean $\pm$ SD over seeds for every metric.
+\end{algorithmic}
+\end{algorithm}
+
+% ---------------------------------------------------------------------
+\section{Evaluation Metrics for Explanation Quality}
+\label{app:xai}
+
+Grad-CAM \cite{selvaraju2017gradcam} for class $c$ at a layer with feature maps $A^k$ is
+\begin{equation}
+    \alpha_k^c=\frac{1}{Z}\sum_{i}\sum_{j}\frac{\partial y^c}{\partial A^k_{ij}},\qquad
+    L^c_{\text{Grad-CAM}}=\mathrm{ReLU}\Big(\sum_k\alpha_k^c A^k\Big).
+\end{equation}
+The map is upsampled to the mask resolution and normalised to $[0,1]$. With the expert mask $M$ and the binarised map $B=\{L^c\geq0.5\}$:
+\begin{align}
+    \mathrm{IoU}_{\text{CAM}} &= \frac{|B\cap M|}{|B\cup M|}, \\
+    \mathrm{Hit} &= \mathbb{1}\Big[\arg\max_{(i,j)}L^c_{ij}\in M\Big]\quad\text{(Pointing Game)}, \\
+    \mathrm{Energy} &= \frac{\sum_{(i,j)\in M}L^c_{ij}}{\sum_{(i,j)}L^c_{ij}} .
+\end{align}
+All three are higher-is-better and are averaged over the 860 tumour images of the BRISC test set. Grad-CAM is known to localise small findings less well \cite{saporta2022benchmarking}, which motivates reporting the scores by tumour size.
+
+% ---------------------------------------------------------------------
+\section{Additional Results}
+\label{app:results}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Ladder ablation in the instructor's template format (BRISC test, mean $\pm$ SD over 5 seeds). FLOPs are counted with the TensorFlow profiler for one $224\times224$ image ($\approx 2\times$ MACs). FPS (ms/image in brackets): batch 1, compiled graph (\texttt{tf.function}), seed-0 model, measured on an NVIDIA Tesla T4 (Colab); training used an NVIDIA L4.}
+\label{tab:app_ladder}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Step} & \textbf{Acc.} & \textbf{Macro-F1} & \textbf{IoU}$_{\text{CAM}}$ & \textbf{Params} & \textbf{FLOPs} & \textbf{FPS} \\
+\midrule
+0 CNN-scratch           & $0.874\pm0.055$ & $0.874\pm0.059$ & $0.052\pm0.013$ & 0.65 M & 1.49 G & 681 (1.47 ms) \\
+1 + Transfer (frozen)   & $0.892\pm0.002$ & $0.900\pm0.002$ & $0.073\pm0.003$ & 23.60 M & 7.75 G & 105 (9.56 ms) \\
+2 + Fine-tuning         & $0.952\pm0.005$ & \best{$0.957\pm0.005$} & $0.094\pm0.004$ & 23.60 M & 7.75 G & 101 (9.86 ms) \\
+3 + Channel attention   & $0.946\pm0.011$ & $0.952\pm0.010$ & \best{$0.097\pm0.006$} & 24.13 M & 7.75 G & 105 (9.55 ms) \\
+4 + Spatial attention (CBAM) & \best{$0.953\pm0.009$} & \best{$0.957\pm0.008$} & $0.084\pm0.009$ & 24.13 M & 7.75 G & 104 (9.63 ms) \\
+\midrule
+EfficientNetB0-FT       & $0.915\pm0.014$ & $0.924\pm0.014$ & $0.086\pm0.008$ & 4.06 M & 0.80 G & 122 (8.19 ms) \\
+EfficientNetB0-FT + CBAM & $0.911\pm0.051$ & $0.917\pm0.055$ & $0.082\pm0.026$ & 4.27 M & 0.80 G & 121 (8.27 ms) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Five-seed stability of steps 2 and 4 (BRISC test).}
+\label{tab:app_seeds}
+\begin{tabular}{ccccc}
+\toprule
+\textbf{Seed} & \textbf{Acc. (step 2)} & \textbf{Macro-F1 (step 2)} & \textbf{Acc. (step 4)} & \textbf{Macro-F1 (step 4)} \\
+\midrule
+0 & 0.950 & 0.955 & 0.949 & 0.953 \\
+1 & 0.953 & 0.956 & 0.944 & 0.948 \\
+2 & 0.947 & 0.953 & 0.967 & 0.971 \\
+3 & 0.950 & 0.955 & 0.952 & 0.957 \\
+4 & 0.961 & 0.965 & 0.951 & 0.956 \\
+\midrule
+Mean $\pm$ Std & $0.952\pm0.005$ & $0.957\pm0.005$ & $0.953\pm0.009$ & $0.957\pm0.008$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Per-class results on the BRISC test set (mean over 5 seeds).}
+\label{tab:app_perclass}
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Model} & \textbf{Class} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{Support} \\
+\midrule
+\multirow{4}{*}{Step 0}  & Glioma     & 0.928 & 0.855 & 0.883 & 254 \\
+                          & Meningioma & 0.885 & 0.738 & 0.799 & 306 \\
+                          & No tumour  & 0.819 & 0.989 & 0.888 & 140 \\
+                          & Pituitary  & 0.888 & 0.976 & 0.927 & 300 \\
+\midrule
+\multirow{4}{*}{Step 2}  & Glioma     & 0.966 & 0.908 & 0.936 & 254 \\
+                          & Meningioma & 0.927 & 0.929 & 0.928 & 306 \\
+                          & No tumour  & 0.990 & 0.996 & 0.993 & 140 \\
+                          & Pituitary  & 0.950 & 0.993 & 0.971 & 300 \\
+\midrule
+\multirow{4}{*}{Step 4}  & Glioma     & 0.969 & 0.902 & 0.934 & 254 \\
+                          & Meningioma & 0.921 & 0.939 & 0.930 & 306 \\
+                          & No tumour  & 0.985 & 0.997 & 0.991 & 140 \\
+                          & Pituitary  & 0.958 & 0.989 & 0.974 & 300 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Error rate (\%) and IoU$_{\text{CAM}}$ by imaging plane and tumour size, steps 2 vs.\ 4.}
+\label{tab:app_errors}
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Context} & \textbf{Group} & \textbf{Error (step 2)} & \textbf{Error (step 4)} & \textbf{IoU (step 2)} & \textbf{IoU (step 4)} \\
+\midrule
+\multirow{3}{*}{Plane} & Axial    & 4.52 & 3.77 & 0.094 & 0.081 \\
+                       & Coronal  & 5.31 & 5.77 & 0.102 & 0.092 \\
+                       & Sagittal & 4.58 & 4.98 & 0.085 & 0.079 \\
+\midrule
+\multirow{3}{*}{Tumour size} & Small  & 5.99 & 5.74 & 0.017 & 0.018 \\
+                             & Medium & 4.81 & 5.06 & 0.068 & 0.063 \\
+                             & Large  & 5.49 & 5.49 & 0.194 & 0.168 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{In-distribution versus cross-dataset performance (macro-F1, mean over 5 seeds).}
+\label{tab:app_cross}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model} & \textbf{BRISC test} & \textbf{External test (clean)} & \textbf{Drop} \\
+\midrule
+Step 0 CNN-scratch    & 0.874 & 0.769 & 0.105 \\
+Step 1 ResNet50-frozen & 0.900 & 0.785 & 0.114 \\
+Step 2 ResNet50-FT    & 0.957 & 0.854 & 0.103 \\
+Step 3 ResNet50-FT+CA & 0.952 & 0.850 & 0.101 \\
+Step 4 ResNet50-FT+CBAM & 0.957 & \best{0.856} & 0.101 \\
+EfficientNetB0-FT     & 0.924 & 0.791 & 0.133 \\
+EfficientNetB0-FT + CBAM & 0.917 & 0.806 & 0.111 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{../results/figures/gradcam_grid_seed0.png}
+\caption{Qualitative comparison of Grad-CAM explanations with expert tumour masks (seed 0). Columns: MRI slice, expert mask, step-2 Grad-CAM, step-4 Grad-CAM; each title gives the predicted class, IoU$_{\text{CAM}}$ and Pointing-Game hit. For each tumour class one correctly classified small tumour and one misclassified case (red title) were sampled from the BRISC test set.}
+\label{fig:app_gradcam}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\section{Key Code Snippets}
+\label{app:code}
+
+\subsection{Step-0 CNN}
+\begin{lstlisting}[style=pycode]
+import keras
+from keras import layers, regularizers
+
+def build_cnn(n_classes=4, img_size=224):
+    inp = layers.Input((img_size, img_size, 3))
+    x = layers.Rescaling(1 / 255.0)(inp)
+    for i, f in enumerate([32, 64, 128, 256], start=1):
+        x = layers.Conv2D(f, 3, padding="same", activation="relu",
+                          kernel_regularizer=regularizers.l2(1e-3), name=f"conv{i}")(x)
+        x = layers.BatchNormalization()(x)
+        x = layers.MaxPooling2D()(x)
+    x = layers.GlobalAveragePooling2D()(x)
+    x = layers.Dropout(0.5)(layers.Dense(512, activation="relu")(x))
+    x = layers.Dropout(0.3)(layers.Dense(256, activation="relu")(x))
+    out = layers.Dense(n_classes, activation="softmax", name="head")(x)
+    return keras.Model(inp, out, name="cnn_scratch")
+\end{lstlisting}
+
+\subsection{CBAM Block with an Optional Spatial Branch}
+\begin{lstlisting}[style=pycode]
+@keras.saving.register_keras_serializable(package="brisc")
+class ChannelPool(layers.Layer):          # mean / max over channels: (H,W,C) -> (H,W,1)
+    def __init__(self, mode="mean", **kw):
+        super().__init__(**kw); self.mode = mode
+    def call(self, x):
+        f = keras.ops.mean if self.mode == "mean" else keras.ops.max
+        return f(x, axis=-1, keepdims=True)
+    def get_config(self):
+        return {**super().get_config(), "mode": self.mode}
+
+def cbam_block(x, ratio=16, kernel_size=7, use_spatial=True, name="cbam"):
+    ch = x.shape[-1]
+    mlp1 = layers.Dense(ch // ratio, activation="relu", name=f"{name}_mlp1")
+    mlp2 = layers.Dense(ch, name=f"{name}_mlp2")
+    avg = mlp2(mlp1(layers.GlobalAveragePooling2D()(x)))
+    mx = mlp2(mlp1(layers.GlobalMaxPooling2D()(x)))
+    ca = layers.Activation("sigmoid")(layers.Add()([avg, mx]))
+    x = layers.Multiply(name=f"{name}_ca_out")([x, layers.Reshape((1, 1, ch))(ca)])
+    if not use_spatial:                                  # step 3
+        return x
+    avg_sp = ChannelPool("mean")(x)
+    max_sp = ChannelPool("max")(x)
+    sa = layers.Conv2D(1, kernel_size, padding="same", activation="sigmoid",
+                       name=f"{name}_sa")(layers.Concatenate()([avg_sp, max_sp]))
+    return layers.Multiply(name=f"{name}_out")([x, sa])  # step 4
+\end{lstlisting}
+
+\subsection{Building a Ladder Step}
+\begin{lstlisting}[style=pycode]
+from tensorflow.keras import applications as A
+
+def build_step(step, n_classes=4, img_size=224):
+    if step == 0:
+        return build_cnn(n_classes, img_size), None
+    inp = layers.Input((img_size, img_size, 3))
+    base = A.ResNet50(include_top=False, weights="imagenet",
+                      input_tensor=A.resnet50.preprocess_input(inp))
+    base.trainable = False
+    x = base.output
+    if step == 3:
+        x = cbam_block(x, use_spatial=False)
+    elif step == 4:
+        x = cbam_block(x)
+    x = layers.GlobalAveragePooling2D()(x)
+    x = layers.BatchNormalization()(x)
+    x = layers.Dropout(0.3)(x)
+    out = layers.Dense(n_classes, activation="softmax", name="head")(x)
+    return keras.Model(inp, out, name=f"step{step}"), base
+
+def unfreeze_conv5(base):
+    base.trainable = True
+    for layer in base.layers:
+        is_bn = isinstance(layer, layers.BatchNormalization)
+        layer.trainable = layer.name.startswith("conv5") and not is_bn
+    # recompile the model after changing trainable flags
+\end{lstlisting}
+
+\subsection{Grad-CAM and Localisation Scores}
+\begin{lstlisting}[style=pycode]
+import numpy as np, cv2, tensorflow as tf
+
+def grad_cam(model, img, layer_name, class_idx=None):
+    grad_model = keras.Model(model.inputs,
+                                [model.get_layer(layer_name).output, model.output])
+    with tf.GradientTape() as tape:
+        fmap, pred = grad_model(img[None, ...])
+        if class_idx is None:
+            class_idx = int(tf.argmax(pred[0]))
+        score = pred[:, class_idx]
+    grads = tape.gradient(score, fmap)[0]
+    weights = tf.reduce_mean(grads, axis=(0, 1))
+    cam = tf.nn.relu(tf.reduce_sum(fmap[0] * weights, axis=-1)).numpy()
+    return cam / (cam.max() + 1e-8), class_idx
+
+def cam_scores(cam, mask, thr=0.5):
+    cam = cv2.resize(cam, (mask.shape[1], mask.shape[0]))
+    m = mask > 127
+    b = cam >= thr
+    iou = (b & m).sum() / max((b | m).sum(), 1)
+    y, x = np.unravel_index(cam.argmax(), cam.shape)
+    hit = bool(m[y, x])
+    energy = cam[m].sum() / max(cam.sum(), 1e-8)
+    return iou, hit, energy
+# layer_name: "conv4" = last Conv2D of the CNN (step 0), "conv5_block3_out" (steps 1-2),
+#             "cbam_ca_out" (step 3), "cbam_out" (step 4)
+\end{lstlisting}
+
+\subsection{FLOPs and Inference Time}
+\begin{lstlisting}[style=pycode]
+import time
+from tensorflow.python.framework.convert_to_constants import (
+    convert_variables_to_constants_v2_as_graph)
+
+def count_flops(model, img_size=224):
+    f = tf.function(lambda x: model(x, training=False))
+    cf = f.get_concrete_function(tf.TensorSpec([1, img_size, img_size, 3], tf.float32))
+    _, graph_def = convert_variables_to_constants_v2_as_graph(cf)
+    with tf.Graph().as_default() as g:
+        tf.compat.v1.import_graph_def(graph_def, name="")
+        opts = tf.compat.v1.profiler.ProfileOptionBuilder.float_operation()
+        info = tf.compat.v1.profiler.profile(graph=g, run_meta=tf.compat.v1.RunMetadata(),
+                                             cmd="op", options=opts)
+    return info.total_float_ops        # FLOPs (about 2 x MACs); state the convention
+
+def measure_speed(model, n_warmup=20, n_runs=200, img_size=224):
+    infer = tf.function(lambda t: model(t, training=False))   # compiled graph, not eager
+    x = tf.constant(np.random.rand(1, img_size, img_size, 3).astype("float32") * 255)
+    for _ in range(n_warmup):
+        infer(x).numpy()
+    t0 = time.perf_counter()
+    for _ in range(n_runs):
+        infer(x).numpy()                   # .numpy() waits for the GPU to finish
+    ms =(time.perf_counter() - t0) / n_runs * 1000
+    return ms, 1000 / ms               # ms per image, FPS (batch 1, no pre-processing)
+\end{lstlisting}
+
+% ---------------------------------------------------------------------
+\section{Streamlit Interface Setup}
+\label{app:streamlit}
+
+\subsection{Project Structure}
+\begin{lstlisting}[style=pycode,language={},numbers=none]
+BrainTumor_Final/
+|-- app.py                    # Streamlit entry point
+|-- requirements.txt
+|-- models/                   # best checkpoint of each step (.keras)
+|   |-- step0_cnn.keras
+|   |-- step2_resnet50_ft.keras
+|   |-- step4_resnet50_cbam.keras
+|   `-- effnetb0_cbam.keras
+|-- results/                  # metrics_*.json, confusion matrices, ROC data, Colab screenshots
+|-- samples/                  # demo MRI images (+ masks) from the BRISC test set
+`-- notebooks/
+    |-- 00_BRISC_Data_Setup.ipynb
+    |-- 01_Ladder_Steps_0_to_4.ipynb
+    |-- 02_EfficientNetB0_Comparison.ipynb
+    `-- 03_Evaluate_GradCAM_Errors.ipynb
+\end{lstlisting}
+
+\subsection{Running Locally}
+\begin{lstlisting}[style=pycode,language=bash,numbers=none]
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt   # tensorflow, streamlit, plotly, opencv-python, pandas
+streamlit run app.py              # opens http://localhost:8501
+\end{lstlisting}
+
+\subsection{Interface Pages}
+\begin{table}[H]
+\centering
+\small
+\caption{Pages of the Streamlit application and the requirement each page covers.}
+\label{tab:app_streamlit}
+\begin{tabular}{p{0.20\linewidth}p{0.48\linewidth}p{0.24\linewidth}}
+\toprule
+\textbf{Page} & \textbf{Content} & \textbf{Requirement} \\
+\midrule
+Diagnose & Upload an MRI slice, choose a step or model, view class probabilities and the Grad-CAM overlay; for a sample with a mask, the mask and IoU are shown too & Upload and inference; qualitative results \\
+Compare Models & Plotly charts of the metrics across the five steps, per-class recall, ROC curves and the efficiency table & Quantitative results \\
+Explainability & Grad-CAM vs.\ mask gallery for correct and failed cases, by plane and tumour size & Qualitative results \\
+About Data & Class distribution, leakage-audit summary, example images & Dataset description \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Disclaimer shown in the interface:} \textit{This tool is a course project for research and education only. It is not a medical device and must not be used for clinical diagnosis.}
+
+\noindent\textbf{Demo:} Streamlit Cloud link \tbd{} \quad / \quad demo video (2--3 minutes) \tbd{}.
+
+% ---------------------------------------------------------------------
+\section{Reproducibility and Submission Checklist}
+\label{app:repro}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Reproducibility checklist (items in \textit{italics} come from the instructor's pre-submission checklist).}
+\label{tab:app_repro}
+\begin{tabular}{p{0.66\linewidth}c}
+\toprule
+\textbf{Item} & \textbf{Status} \\
+\midrule
+Dataset sources cited; download code included (notebook 00) & \tbd \\
+Fixed split saved as \texttt{brisc\_splits.csv} and shared by all steps & \tbd \\
+Leakage audit reported (Table~\ref{tab:app_audit}) & \tbd \\
+Seeds 0--4 fixed; mean $\pm$ SD reported & \tbd \\
+\textit{Results reported on the test set, not on training or validation data} & \tbd \\
+\textit{Params and FPS / inference time reported, with hardware stated} & \tbd \\
+\textit{Screenshots from Colab (training logs, confusion matrices, result folders) included} & \tbd \\
+\textit{Qualitative results include both correct and failed predictions} & \tbd \\
+\textit{Every reference is real and cited correctly} & \tbd \\
+Best checkpoints and \texttt{metrics\_*.json} included in the source archive & \tbd \\
+Streamlit run instructions verified on a clean environment & \tbd \\
+\bottomrule
+\end{tabular}
+\end{table}
