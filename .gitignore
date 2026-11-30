@@ -1,0 +1,51 @@
+# --- Personal notes ---
+notes/
+
+# --- Secrets ---
+kaggle.json
+.env
+*.env
+
+# --- Data and model weights (too large for GitHub; share via Google Drive) ---
+data/
+datasets/
+models/
+*.keras
+*.h5
+*.hdf5
+*.ckpt
+*.pb
+*.zip
+*.npy
+*.npz
+
+# --- Python / Jupyter ---
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# --- Streamlit ---
+.streamlit/secrets.toml
+
+# --- LaTeX build files ---
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.bbl
+*.blg
+*.lof
+*.lot
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
