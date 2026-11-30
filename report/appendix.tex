@@ -444,7 +444,7 @@ EfficientNetB0-FT + CBAM & 0.917 & 0.806 & 0.111 \\
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.82\linewidth]{../results/figures/gradcam_grid_seed0.png}
+\includegraphics[width=0.82\linewidth]{gradcam_grid_seed0.png}
 \caption{Qualitative comparison of Grad-CAM explanations with expert tumour masks (seed 0). Columns: MRI slice, expert mask, step-2 Grad-CAM, step-4 Grad-CAM; each title gives the predicted class, IoU$_{\text{CAM}}$ and Pointing-Game hit. For each tumour class one correctly classified small tumour and one misclassified case (red title) were sampled from the BRISC test set.}
 \label{fig:app_gradcam}
 \end{figure}
@@ -653,21 +653,41 @@ About Data & Class distribution, leakage-audit summary, example images & Dataset
 \small
 \caption{Reproducibility checklist (items in \textit{italics} come from the instructor's pre-submission checklist).}
 \label{tab:app_repro}
-\begin{tabular}{p{0.66\linewidth}c}
+\begin{tabular}{p{0.36\linewidth}p{0.12\linewidth}p{0.44\linewidth}}
 \toprule
-\textbf{Item} & \textbf{Status} \\
+\textbf{Item} & \textbf{Status} & \textbf{Evidence} \\
 \midrule
-Dataset sources cited; download code included (notebook 00) & \tbd \\
-Fixed split saved as \texttt{brisc\_splits.csv} and shared by all steps & \tbd \\
-Leakage audit reported (Table~\ref{tab:app_audit}) & \tbd \\
-Seeds 0--4 fixed; mean $\pm$ SD reported & \tbd \\
-\textit{Results reported on the test set, not on training or validation data} & \tbd \\
-\textit{Params and FPS / inference time reported, with hardware stated} & \tbd \\
-\textit{Screenshots from Colab (training logs, confusion matrices, result folders) included} & \tbd \\
-\textit{Qualitative results include both correct and failed predictions} & \tbd \\
-\textit{Every reference is real and cited correctly} & \tbd \\
-Best checkpoints and \texttt{metrics\_*.json} included in the source archive & \tbd \\
-Streamlit run instructions verified on a clean environment & \tbd \\
+Dataset sources cited; download code included (notebook 00) & \checkmark{} Done & \cite{fateh2025brisc,nickparvar2021}; \texttt{kagglehub} download in notebook 00 \\
+Fixed split saved as \texttt{brisc\_splits.csv} and shared by all steps & \checkmark{} Done & \texttt{results/brisc\_splits.csv}; read by notebooks 01--03 \\
+Leakage audit reported (Table~\ref{tab:app_audit}) & \checkmark{} Done & pHash audit; Table~\ref{tab:app_audit}. Example-pair figure (Fig.~\ref{fig:app_dup_pairs}) still a placeholder \\
+Seeds 0--4 fixed; mean $\pm$ SD reported & \checkmark{} Done & 5 seeds for all 8 models (40 runs); Table~\ref{tab:app_ladder} \\
+\textit{Results reported on the test set, not on training or validation data} & \checkmark{} Done & Official BRISC test split (1,000 images) and the cleaned Nickparvar test set (1,151 images) \\
+\textit{Params and FPS / inference time reported, with hardware stated} & \checkmark{} Done & Table~\ref{tab:app_ladder}: Params, FLOPs, FPS and ms/image on an NVIDIA Tesla T4 \\
+\textit{Screenshots from Colab (training logs, confusion matrices, result folders) included} & Partly & Colab-generated confusion matrix and learning curves (Fig.~\ref{fig:app_colab}); executed notebooks with full logs in \texttt{notebooks/run\_outputs/}. Screenshots of the Colab log and the Drive result folder still to be added \\
+\textit{Qualitative results include both correct and failed predictions} & \checkmark{} Done & Fig.~\ref{fig:app_gradcam}: correct and misclassified (red title) cases per class \\
+\textit{Every reference is real and cited correctly} & Partly & Every cited key resolves to \texttt{references\_appendix.tex}; volume/pages of entries marked \texttt{TODO-DOI} still to be completed \\
+Best checkpoints and \texttt{metrics\_*.json} included in the source archive & \checkmark{} Done & 40 \texttt{metrics\_*.json} in \texttt{results/}; best checkpoints (\texttt{.keras}, too large for git) shared on Google Drive, the step-2 and step-4 seed-0 models through public links in the README \\
+Streamlit run instructions verified on a clean environment & \checkmark{} Done & Fresh Streamlit Cloud build from \texttt{app/requirements.txt}; upload and diagnosis tested on the live app \\
+Demo video (2--3 minutes) & To do & \tbd \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.36\linewidth}
+\centering
+\includegraphics[width=\linewidth]{cm_step4_seed0.png}
+\caption{Confusion matrix, BRISC test}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.62\linewidth}
+\centering
+\includegraphics[width=\linewidth]{curves_step4_seed0.png}
+\caption{Training and validation curves}
+\end{subfigure}
+% Add the two Colab screenshots here when available, e.g.
+% \includegraphics[width=0.48\linewidth]{colab_training_log.png}\hfill
+% \includegraphics[width=0.48\linewidth]{drive_results_folder.png}
+\caption{Evidence produced on Google Colab for the proposed model (step 4, seed 0), saved by notebook 01. Test accuracy 0.949; the dashed line marks the epoch with the lowest validation loss (epoch 13), whose weights are kept.}
+\label{fig:app_colab}
+\end{figure}

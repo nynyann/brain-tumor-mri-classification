@@ -40,11 +40,18 @@
 \usepackage{url}
 \usepackage{longtable}
 \usepackage[numbers,sort&compress]{natbib}
+\usepackage{listings}   % code snippets in the appendix
+\usepackage{colortbl}   % \cellcolor for best results in tables
+
+% Figures: figures/ on Overleaf, ../results/figures/ in the GitHub repository
+\graphicspath{{figures/}{../results/figures/}}
 
 % -------------------- Colors --------------------
 \definecolor{mainblue}{RGB}{0,71,140}
 \definecolor{guideblue}{RGB}{0,83,166}
 \definecolor{warningred}{RGB}{180,0,0}
+\definecolor{bestgreen}{RGB}{226,239,218}   % background of the best value in a table
+\definecolor{besttext}{RGB}{0,97,0}
 
 % -------------------- Hyperlinks --------------------
 \hypersetup{
@@ -583,12 +590,14 @@ Trước khi nộp báo cáo, sinh viên cần kiểm tra các nội dung sau:
 \bibitem{lecun2015deep}
 Y. LeCun, Y. Bengio, and G. Hinton, ``Deep learning,'' \textit{Nature}, vol. 521, no. 7553, pp. 436--444, 2015.
 
-\bibitem{he2016resnet}
-K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \textit{Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition}, 2016, pp. 770--778.
-
 \bibitem{dosovitskiy2021vit}
 A. Dosovitskiy et al., ``An image is worth 16x16 words: Transformers for image recognition at scale,'' in \textit{International Conference on Learning Representations}, 2021.
 
+% References of this project (he2016resnet is defined there)
+\input{references_appendix}
+
 \end{thebibliography}
+
+\input{appendix}
 
 \end{document}
